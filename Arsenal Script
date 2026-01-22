@@ -1,0 +1,350 @@
+--// Rayfield UI
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+
+local Window = Rayfield:CreateWindow({
+    Name = "Pratiks Aimbot Universal",
+    LoadingTitle = "Arsenal Script",
+    LoadingSubtitle = "Rayfield Edition",
+    ConfigurationSaving = { Enabled = false }
+})
+
+--// Services
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+
+--// Character helper
+local function getChar()
+    return LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+end
+
+--// MAIN TAB
+local MainTab = Window:CreateTab("Main", 4483362458)
+
+------------------------------------------------
+-- ESP (Name + Distance)
+------------------------------------------------
+local ESPEnabled = false
+local NameESP = {}
+
+local function createESP(player)
+    if player == LocalPlayer then return end
+    if not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then return end
+
+    if not NameESP[player.Name] then
+        NameESP[player.Name] = Drawing.new("Text")
+        NameESP[player.Name].Center = true
+        NameESP[player.Name].Outline = true
+        NameESP[player.Name].Color = Color3.fromRGB(255,255,255)
+        NameESP[player.Name].Size = 15
+        NameESP[player.Name].Font = 2
+    end
+end
+
+local function updateESP()
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+            local hrp = plr.Character.HumanoidRootPart
+            local pos, onScreen = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(0,3,0))
+            if onScreen then
+                local distance = (hrp.Position - getChar():WaitForChild("HumanoidRootPart").Position).Magnitude
+                NameESP[plr.Name].Position = Vector2.new(pos.X,pos.Y)
+                NameESP[plr.Name].Text = plr.Name.." | "..math.floor(distance).."m"
+                NameESP[plr.Name].Visible = ESPEnabled
+            else
+                NameESP[plr.Name].Visible = false
+            end
+        else
+            if NameESP[plr.Name] then
+                NameESP[plr.Name].Visible = false
+            end
+        end
+    end
+end
+
+MainTab:CreateToggle({
+    Name = "Player ESP",
+    CurrentValue = false,
+    Callback = function(Value)
+        ESPEnabled = Value
+        for _, plr in pairs(Players:GetPlayers()) do
+            createESP(plr)
+        end
+    end
+})
+
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function()
+        createESP(player)
+    end)
+end)
+
+RunService.RenderStepped:Connect(function()
+    if ESPEnabled then
+        updateESP()
+    end
+end)
+
+------------------------------------------------
+-- WalkSpeed + JumpPower
+------------------------------------------------
+local WalkSpeedEnabled = false
+local JumpPowerEnabled = false
+local WalkSpeedValue = 16
+local JumpPowerValue = 50
+
+MainTab:CreateToggle({
+    Name = "Enable WalkSpeed",
+    CurrentValue = false,
+    Callback = function(Value)
+        WalkSpeedEnabled = Value
+        if not Value then
+            getChar():FindFirstChildOfClass("Humanoid").WalkSpeed = 16
+        end
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "WalkSpeed",
+    Range = {16,200},
+    Increment = 1,
+    CurrentValue = 16,
+    Callback = function(Value)
+        WalkSpeedValue = Value
+    end
+})
+
+MainTab:CreateToggle({
+    Name = "Enable JumpPower",
+    CurrentValue = false,
+    Callback = function(Value)
+        JumpPowerEnabled = Value
+        if not Value then
+            getChar():FindFirstChildOfClass("Humanoid").JumpPower = 50
+        end
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "JumpPower",
+    Range = {50,300},
+    Increment = 5,
+    CurrentValue = 50,
+    Callback = function(Value)
+        JumpPowerValue = Value
+    end
+})
+
+RunService.RenderStepped:Connect(function()
+    local humanoid = getChar():FindFirstChildOfClass("Humanoid")
+    if humanoid then
+        if WalkSpeedEnabled then
+            humanoid.WalkSpeed = WalkSpeedValue
+        end
+        if JumpPowerEnabled then
+            humanoid.JumpPower = JumpPowerValue
+        end
+    end
+end)
+
+------------------------------------------------
+-- Noclip
+------------------------------------------------
+local Noclip = false
+MainTab:CreateToggle({
+    Name = "Noclip",
+    CurrentValue = false,
+    Callback = function(Value)
+        Noclip = Value
+    end
+})
+
+RunService.Stepped:Connect(function()
+    if Noclip then
+        for _, part in pairs(getChar():GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+------------------------------------------------
+-- Fly
+------------------------------------------------
+local Fly = false
+local BV, BG
+
+local function startFly()
+    local hrp = getChar():WaitForChild("HumanoidRootPart")
+
+    BV = Instance.new("BodyVelocity", hrp)
+    BV.MaxForce = Vector3.new(1e9,1e9,1e9)
+
+    BG = Instance.new("BodyGyro", hrp)
+    BG.MaxTorque = Vector3.new(1e9,1e9,1e9)
+
+    RunService.RenderStepped:Connect(function()
+        if Fly then
+            BV.Velocity = Camera.CFrame.LookVector * 60
+            BG.CFrame = Camera.CFrame
+        end
+    end)
+end
+
+local function stopFly()
+    if BV then BV:Destroy() end
+    if BG then BG:Destroy() end
+end
+
+MainTab:CreateToggle({
+    Name = "Fly",
+    CurrentValue = false,
+    Callback = function(Value)
+        Fly = Value
+        if Value then startFly() else stopFly() end
+    end
+})
+
+------------------------------------------------
+-- AIMLOCK (distance ignored, FOV-based, team check, Head/Torso)
+------------------------------------------------
+local AimlockEnabled = false
+local AimPart = "Head"
+local FOVRadius = 100
+local ShowFOVCircle = true
+local FOVColor = Color3.fromRGB(0,255,0)
+local AimConnection
+
+local FOVCircle = Drawing.new("Circle")
+FOVCircle.Visible = false
+FOVCircle.Filled = false
+FOVCircle.Thickness = 2
+FOVCircle.NumSides = 100
+FOVCircle.Color = FOVColor
+FOVCircle.Radius = FOVRadius
+
+-- Team check
+local function isEnemy(player)
+    if not player.Team or not LocalPlayer.Team then
+        return true
+    end
+    return player.Team ~= LocalPlayer.Team
+end
+
+-- Visibility check
+local function isVisible(part)
+    local origin = Camera.CFrame.Position
+    local direction = (part.Position - origin)
+    local raycastParams = RaycastParams.new()
+    raycastParams.FilterDescendantsInstances = {LocalPlayer.Character}
+    raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+    local ray = workspace:Raycast(origin, direction, raycastParams)
+    return not ray or ray.Instance:IsDescendantOf(part.Parent)
+end
+
+-- Target in FOV (distance ignored)
+local function getTargetInFOV()
+    local screenCenter = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character and isEnemy(plr) and plr.Character:FindFirstChild(AimPart) then
+            local part = plr.Character[AimPart]
+            local pos, onScreen = Camera:WorldToViewportPoint(part.Position)
+            if onScreen and isVisible(part) then
+                local magnitude = (Vector2.new(pos.X,pos.Y) - screenCenter).Magnitude
+                if magnitude <= FOVRadius then
+                    return part
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function startAimlock()
+    if AimConnection then AimConnection:Disconnect() end
+    AimConnection = RunService.RenderStepped:Connect(function()
+        FOVCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+        FOVCircle.Radius = FOVRadius
+        FOVCircle.Color = FOVColor
+        FOVCircle.Visible = ShowFOVCircle
+
+        if AimlockEnabled then
+            local target = getTargetInFOV()
+            if target then
+                Camera.CFrame = CFrame.new(Camera.CFrame.Position, target.Position)
+            end
+        end
+    end)
+end
+
+local function stopAimlock()
+    if AimConnection then
+        AimConnection:Disconnect()
+        AimConnection = nil
+    end
+    FOVCircle.Visible = false
+end
+
+-- UI
+MainTab:CreateToggle({
+    Name = "Aimlock",
+    CurrentValue = false,
+    Callback = function(Value)
+        AimlockEnabled = Value
+        if Value then startAimlock() else stopAimlock() end
+    end
+})
+
+MainTab:CreateDropdown({
+    Name = "Aimlock Target",
+    Options = {"Head","Torso"},
+    CurrentOption = "Head",
+    Callback = function(Value)
+        AimPart = Value
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "Aimlock FOV",
+    Range = {0,200},
+    Increment = 5,
+    CurrentValue = 100,
+    Callback = function(Value)
+        FOVRadius = Value
+    end
+})
+
+MainTab:CreateToggle({
+    Name = "Show FOV Circle",
+    CurrentValue = true,
+    Callback = function(Value)
+        ShowFOVCircle = Value
+    end
+})
+
+MainTab:CreateDropdown({
+    Name = "FOV Circle Color",
+    Options = {"Blue","Red","Green","Yellow","Cyan"},
+    CurrentOption = "Green",
+    Callback = function(Value)
+        if Value == "Blue" then
+            FOVColor = Color3.fromRGB(0,0,255)
+        elseif Value == "Red" then
+            FOVColor = Color3.fromRGB(255,0,0)
+        elseif Value == "Green" then
+            FOVColor = Color3.fromRGB(0,255,0)
+        elseif Value == "Yellow" then
+            FOVColor = Color3.fromRGB(255,255,0)
+        elseif Value == "Cyan" then
+            FOVColor = Color3.fromRGB(0,255,255)
+        end
+    end
+})
+
+Rayfield:Notify({
+    Title = "Loaded",
+    Content = "Pratiks Aimbot Universal Ready.",
+    Duration = 5
+})
